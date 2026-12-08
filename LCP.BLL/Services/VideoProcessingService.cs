@@ -69,9 +69,9 @@ public class VideoProcessingService : IVideoProcessingService
             "ffmpeg could not be extracted (tried exe directory and %LOCALAPPDATA%\\LCP\\ffmpeg)");
     }
 
-    private static T RunThrottled<T>(Func<T> operation)
+    private static T RunThrottled<T>(Func<T> operation, CancellationToken cancellationToken = default)
     {
-        FfmpegLimiter.Wait();
+        FfmpegLimiter.Wait(cancellationToken);
         try
         {
             return operation();
@@ -203,43 +203,61 @@ public class VideoProcessingService : IVideoProcessingService
         task.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
     }
 
-    private bool RunConverterBounded(FFMpegConverter converter, Action conversion, string videoPath)
+    private bool RunConverterBounded(FFMpegConverter converter, Action conversion, string videoPath, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         var conversionTask = Task.Run(conversion);
 
-        using var timeoutSource = new CancellationTokenSource();
-        var timeout = Task.Delay(_convertTimeout, timeoutSource.Token);
+        using var waitSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var timeout = Task.Delay(_convertTimeout, waitSource.Token);
         var finished = Task.WhenAny(conversionTask, timeout).GetAwaiter().GetResult();
 
         if (finished == conversionTask)
         {
-            timeoutSource.Cancel();
+            waitSource.Cancel();
             conversionTask.GetAwaiter().GetResult();
             return true;
+        }
+
+        if (cancellationToken.IsCancellationRequested)
+        {
+            AbortConversion(converter, conversionTask, videoPath);
+            cancellationToken.ThrowIfCancellationRequested();
         }
 
         _logger.LogWarning("ffmpeg conversion exceeded {TimeoutSeconds}s for {VideoPath}; aborting",
             _convertTimeout.TotalSeconds, videoPath);
 
+        AbortConversion(converter, conversionTask, videoPath);
+        return false;
+    }
+
+    private static bool IsCancellation(Exception ex, CancellationToken cancellationToken)
+    {
+        return ex is OperationCanceledException && cancellationToken.IsCancellationRequested;
+    }
+
+    private void AbortConversion(FFMpegConverter converter, Task conversionTask, string videoPath)
+    {
         try
         {
             converter.Abort();
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to abort the stalled ffmpeg conversion for {VideoPath}", videoPath);
+            _logger.LogError(ex, "Failed to abort the ffmpeg conversion for {VideoPath}", videoPath);
         }
 
         ObserveFailure(conversionTask);
-        return false;
     }
 
-    public byte[]? ExtractFrame(string videoPath, double timecode)
+    public byte[]? ExtractFrame(string videoPath, double timecode, CancellationToken cancellationToken = default)
     {
-        return RunThrottled(() => ExtractFrameCore(videoPath, timecode));
+        return RunThrottled(() => ExtractFrameCore(videoPath, timecode, cancellationToken), cancellationToken);
     }
 
-    private byte[]? ExtractFrameCore(string videoPath, double timecode)
+    private byte[]? ExtractFrameCore(string videoPath, double timecode, CancellationToken cancellationToken)
     {
         try
         {
@@ -254,12 +272,12 @@ public class VideoProcessingService : IVideoProcessingService
 
             _logger.LogInformation("Generating thumbnail for {VideoPath} at {Seek}s", videoPath, frameTime);
 
-            if (!RunConverterBounded(ffmpeg, () => ffmpeg.GetVideoThumbnail(videoPath, ms, frameTime), videoPath))
+            if (!RunConverterBounded(ffmpeg, () => ffmpeg.GetVideoThumbnail(videoPath, ms, frameTime), videoPath, cancellationToken))
                 return null;
 
             return ms.Length > 0 ? ms.ToArray() : null;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!IsCancellation(ex, cancellationToken))
         {
             _logger.LogError(ex, "Failed to generate thumbnail for {VideoPath}", videoPath);
             return null;
@@ -343,12 +361,12 @@ public class VideoProcessingService : IVideoProcessingService
         return RunFfmpeg(arguments, $"{clip.VideoPath} @ {start}s");
     }
 
-    public byte[]? GeneratePreview(string videoPath, PreviewResolution resolution, List<PreviewSlice> slices)
+    public byte[]? GeneratePreview(string videoPath, PreviewResolution resolution, List<PreviewSlice> slices, CancellationToken cancellationToken = default)
     {
-        return RunThrottled(() => GeneratePreviewCore(videoPath, resolution, slices));
+        return RunThrottled(() => GeneratePreviewCore(videoPath, resolution, slices, cancellationToken), cancellationToken);
     }
 
-    private byte[]? GeneratePreviewCore(string videoPath, PreviewResolution resolution, List<PreviewSlice> slices)
+    private byte[]? GeneratePreviewCore(string videoPath, PreviewResolution resolution, List<PreviewSlice> slices, CancellationToken cancellationToken)
     {
         var (width, height) = resolution switch
         {
@@ -373,7 +391,7 @@ public class VideoProcessingService : IVideoProcessingService
                         Seek = (float)slices[0].Start,
                         MaxDuration = (float)slices[0].Duration,
                         CustomOutputArgs = $"-an -preset ultrafast -vf scale={width}:{height}"
-                    }), videoPath);
+                    }), videoPath, cancellationToken);
 
                 if (!singleSliceDone)
                     return null;
@@ -395,7 +413,7 @@ public class VideoProcessingService : IVideoProcessingService
                         Seek = (float)slice.Start,
                         MaxDuration = (float)slice.Duration,
                         CustomOutputArgs = $"-an -preset ultrafast -vf scale={width}:{height}"
-                    }), videoPath);
+                    }), videoPath, cancellationToken);
 
                 if (!segmentDone)
                     return null;
@@ -410,7 +428,7 @@ public class VideoProcessingService : IVideoProcessingService
                     ConcatVideoStream = true,
                     ConcatAudioStream = false,
                     CustomOutputArgs = "-preset ultrafast"
-                }), videoPath);
+                }), videoPath, cancellationToken);
 
             if (!concatDone)
                 return null;
@@ -422,7 +440,7 @@ public class VideoProcessingService : IVideoProcessingService
 
             return data.Length > 0 ? data : null;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!IsCancellation(ex, cancellationToken))
         {
             _logger.LogError(ex, "Failed to generate {Resolution} preview for {VideoPath}",
                 resolution, videoPath);

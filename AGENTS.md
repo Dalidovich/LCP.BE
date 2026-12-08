@@ -330,6 +330,8 @@ When `WarmCache` is enabled in site settings, a pass pre-generates thumbnails an
 
 Generation itself is deduplicated per cache key by `InFlightCoalescer<T>` in `ThumbnailService`/`PreviewService`, and all ffmpeg work is throttled process-wide by a static `SemaphoreSlim(Math.Max(1, Environment.ProcessorCount / 2))` in `VideoProcessingService`.
 
+**Cancellation** — `GetThumbnailAsync`/`GetPreviewAsync` take a `CancellationToken` (controller passes `HttpContext.RequestAborted`, warmup its pass token). `InFlightCoalescer` ref-counts waiters per key: a caller whose token fires stops waiting immediately; the shared generation is cancelled only when the last waiter leaves. An abandoned flight is never joined — the next caller starts a fresh one. Cancellation stops waiting for the ffmpeg limiter (`FfmpegLimiter.Wait(token)`) and aborts a running `FFMpegConverter` (`RunConverterBounded`); `OperationCanceledException` propagates instead of being logged as a generation failure. Probe, compilation and upload paths are not cancellable.
+
 ## Relocation Detection
 
 Sync resolves moved files before pruning, so moving a video to another folder keeps its `Id` and all metadata (tags, names, `CollectionId`, `ThumbnailTimecode`, `LastTimeWatched`, `PreviewSlices`) instead of dropping the entry and re-adding the file as a new one. Thumbnail/preview caches are keyed by `Id`, so they stay valid too.
@@ -448,7 +450,7 @@ LCP.Tests → LCP.BLL, LCP.DAL, LCP.Domain
 | `ISettingsService` | `GetAsync()`, `UpdateAsync(settings)` |
 | `IWatchRecordService` | `RecordAsync(videoId, nameEn, segments)` — normalizes and appends; no-op when nothing survives |
 | `ICompilationService` | `BuildAsync(rebuild)` → `CompilationDto?`, `GetData(id)` → stored MP4 bytes or null |
-| `IVideoProcessingService` | `ProbeDuration(path)`, `ExtractFrame(path, timecode)`, `GeneratePreview(path, resolution, slices)`, `GenerateCompilation(clips, width, height)` |
-| `IThumbnailService` | `GetIdentityAsync(videoId, timecode = null)` — version only, no generation, `GetThumbnailAsync(videoId, timecode = null)` — cached, null timecode means the stored one, `InvalidateCache(videoId)` — clears every timecode by key prefix, `ClearAllCache()` |
-| `IPreviewService` | `GetIdentityAsync(videoId, resolution)` — version only, no generation, `GetPreviewAsync(videoId, resolution)` — cached, `InvalidateCache(videoId)` — clears all resolutions, `ClearAllCache()` |
+| `IVideoProcessingService` | `ProbeDuration(path)`, `ExtractFrame(path, timecode, ct = default)`, `GeneratePreview(path, resolution, slices, ct = default)`, `GenerateCompilation(clips, width, height)` |
+| `IThumbnailService` | `GetIdentityAsync(videoId, timecode = null)` — version only, no generation, `GetThumbnailAsync(videoId, timecode = null, ct = default)` — cached, null timecode means the stored one, `InvalidateCache(videoId)` — clears every timecode by key prefix, `ClearAllCache()` |
+| `IPreviewService` | `GetIdentityAsync(videoId, resolution)` — version only, no generation, `GetPreviewAsync(videoId, resolution, ct = default)` — cached, `InvalidateCache(videoId)` — clears all resolutions, `ClearAllCache()` |
 | `ISmartGroupingService` | `GroupVideosAsync()` |

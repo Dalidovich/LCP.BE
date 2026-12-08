@@ -53,7 +53,7 @@ public class ThumbnailService : IThumbnailService
         return request is null ? null : new MediaIdentity(request.Version, request.LastModified);
     }
 
-    public async Task<ThumbnailResult?> GetThumbnailAsync(string videoId, double? timecode = null)
+    public async Task<ThumbnailResult?> GetThumbnailAsync(string videoId, double? timecode = null, CancellationToken cancellationToken = default)
     {
         var request = await ResolveAsync(videoId, timecode);
         if (request is null) return null;
@@ -61,7 +61,10 @@ public class ThumbnailService : IThumbnailService
         if (_cache.TryGet(request.CacheKey, out var cached))
             return cached;
 
-        return await _inFlight.RunAsync(request.CacheKey, () => GenerateAndCacheAsync(request));
+        return await _inFlight.RunAsync(
+            request.CacheKey,
+            ct => GenerateAndCacheAsync(request, ct),
+            cancellationToken);
     }
 
     private async Task<ThumbnailRequest?> ResolveAsync(string videoId, double? timecode)
@@ -85,12 +88,14 @@ public class ThumbnailService : IThumbnailService
             source.Value.LastWriteUtc);
     }
 
-    private async Task<ThumbnailResult?> GenerateAndCacheAsync(ThumbnailRequest request)
+    private async Task<ThumbnailResult?> GenerateAndCacheAsync(ThumbnailRequest request, CancellationToken cancellationToken)
     {
         if (_cache.TryGet(request.CacheKey, out var cached))
             return cached;
 
-        var data = await Task.Run(() => _videoProcessing.ExtractFrame(request.VideoPath, request.Timecode));
+        var data = await Task.Run(
+            () => _videoProcessing.ExtractFrame(request.VideoPath, request.Timecode, cancellationToken),
+            cancellationToken);
         if (data is null) return null;
 
         var result = new ThumbnailResult(data, request.LastModified, request.Version);

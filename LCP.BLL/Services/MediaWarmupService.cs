@@ -57,7 +57,7 @@ public class MediaWarmupService : IMediaWarmupService
             await Parallel.ForEachAsync(videoIds, parallelOptions, async (videoId, ct) =>
             {
                 ct.ThrowIfCancellationRequested();
-                await WarmOneAsync(videoId);
+                await WarmOneAsync(videoId, ct);
             });
         }
         catch (OperationCanceledException)
@@ -75,12 +75,12 @@ public class MediaWarmupService : IMediaWarmupService
         }
     }
 
-    private async Task WarmOneAsync(string videoId)
+    private async Task WarmOneAsync(string videoId, CancellationToken cancellationToken)
     {
         try
         {
-            await _thumbnailService.GetThumbnailAsync(videoId);
-            await _previewService.GetPreviewAsync(videoId, PreviewResolution.Preview144);
+            await _thumbnailService.GetThumbnailAsync(videoId, cancellationToken: cancellationToken);
+            await _previewService.GetPreviewAsync(videoId, PreviewResolution.Preview144, cancellationToken);
         }
         catch (OperationCanceledException)
         {

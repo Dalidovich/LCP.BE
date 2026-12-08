@@ -55,7 +55,7 @@ public class PreviewService : IPreviewService
         return request is null ? null : new MediaIdentity(request.Version, request.LastModified);
     }
 
-    public async Task<PreviewResult?> GetPreviewAsync(string videoId, PreviewResolution resolution)
+    public async Task<PreviewResult?> GetPreviewAsync(string videoId, PreviewResolution resolution, CancellationToken cancellationToken = default)
     {
         var request = await ResolveAsync(videoId, resolution);
         if (request is null) return null;
@@ -63,7 +63,10 @@ public class PreviewService : IPreviewService
         if (_cache.TryGet(request.CacheKey, out var cached))
             return cached;
 
-        return await _inFlight.RunAsync(request.CacheKey, () => GenerateAndCacheAsync(request));
+        return await _inFlight.RunAsync(
+            request.CacheKey,
+            ct => GenerateAndCacheAsync(request, ct),
+            cancellationToken);
     }
 
     private async Task<PreviewRequest?> ResolveAsync(string videoId, PreviewResolution resolution)
@@ -97,13 +100,14 @@ public class PreviewService : IPreviewService
             $"{MediaVersion.Format(s.Start)}-{MediaVersion.Format(s.Duration)}"));
     }
 
-    private async Task<PreviewResult?> GenerateAndCacheAsync(PreviewRequest request)
+    private async Task<PreviewResult?> GenerateAndCacheAsync(PreviewRequest request, CancellationToken cancellationToken)
     {
         if (_cache.TryGet(request.CacheKey, out var cached))
             return cached;
 
-        var data = await Task.Run(() =>
-            _videoProcessing.GeneratePreview(request.VideoPath, request.Resolution, request.Slices));
+        var data = await Task.Run(
+            () => _videoProcessing.GeneratePreview(request.VideoPath, request.Resolution, request.Slices, cancellationToken),
+            cancellationToken);
         if (data is null) return null;
 
         var result = new PreviewResult(data, request.LastModified, request.Version);

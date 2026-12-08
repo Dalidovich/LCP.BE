@@ -163,7 +163,7 @@ public class VideosController : ControllerBase
         if (IsNotModified(ApplyValidators(identity)))
             return StatusCode(StatusCodes.Status304NotModified);
 
-        var result = await _previewService.GetPreviewAsync(id, resolution);
+        var result = await _previewService.GetPreviewAsync(id, resolution, HttpContext.RequestAborted);
         if (result is null) return NotFound();
 
         ApplyValidators(new MediaIdentity(result.Version, result.LastModified));
@@ -184,7 +184,7 @@ public class VideosController : ControllerBase
         if (!noCache && IsNotModified(ApplyValidators(identity)))
             return StatusCode(StatusCodes.Status304NotModified);
 
-        var result = await _thumbnailService.GetThumbnailAsync(id, t);
+        var result = await _thumbnailService.GetThumbnailAsync(id, t, HttpContext.RequestAborted);
         if (result is null) return NotFound();
 
         ApplyValidators(new MediaIdentity(result.Version, result.LastModified));
