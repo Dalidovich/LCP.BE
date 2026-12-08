@@ -1,8 +1,69 @@
 # LCP.BE — Local Cinema Player (Backend)
 
+> **This repository is the backend only — one part of the Local Cinema Player application.** The application consists of two separate repositories that work together: this one (LCP.BE, .NET REST API) and [LCP.FE](https://github.com/anomalyco/LCP.FE) (Angular web UI). The user interface shown below lives in LCP.FE; this repository provides the API and media processing behind it.
+
 REST API for serving local video files to [LCP.FE](https://github.com/anomalyco/LCP.FE). Manages video metadata, streaming, thumbnails, previews, and collections — all backed by JSON files on disk (no database required).
 
 ASP.NET Core 9.0 with Clean Architecture.
+
+## Screenshots
+
+> All screenshots are taken against a synthetic demo library — the titles, studios, thumbnails and clips are generated placeholders, not a real collection. The UI itself is implemented in [LCP.FE](https://github.com/anomalyco/LCP.FE).
+
+### Video library
+
+Paginated grid with thumbnails, hover previews, type/collection badges, tags and studios.
+
+![Video library](docs/screenshots/library.png)
+
+### Filtering
+
+Tags and studios are browsable and clickable; active filters live in the URL query string.
+
+![Filtering by tag](docs/screenshots/tag-filter.png)
+
+### Player
+
+HTML5 playback with a similar-videos sidebar, a strip of episodes from the same collection, and the 2x anime speed-up badge.
+
+![Video player](docs/screenshots/player.png)
+
+### Metadata editor
+
+![Video detail](docs/screenshots/video-detail.png)
+
+<details>
+<summary>More screens</summary>
+
+**Collections** — grouped browsing with a cover thumbnail and video count.
+
+![Collections](docs/screenshots/collections.png)
+
+**Videos in a collection**
+
+![Videos in a collection](docs/screenshots/collection-videos.png)
+
+**Tags** — master tag list with usage counts.
+
+![Manage tags](docs/screenshots/tags.png)
+
+**Studios** — master studio list with usage counts.
+
+![Manage studios](docs/screenshots/studios.png)
+
+**Settings** — theme, playback and cache options, backup export/import.
+
+![Settings](docs/screenshots/settings.png)
+
+**Add video** — upload a file into the library.
+
+![Add video](docs/screenshots/add-video.png)
+
+**Password gate** — app-level protection, enforced by the backend.
+
+![Password gate](docs/screenshots/password-gate.png)
+
+</details>
 
 ## Quick Start
 
